@@ -28,3 +28,44 @@
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
+
+/* Takes whatever width the other controls leave, and a row of its own once that gets too small. */
+.search-box {
+  flex: 1 1 15rem;
+  width: auto;
+}
+
+/* One outlined track with a filled pill for the chosen type. The padding adds up to the height of the small
+   inputs beside it. */
+.type-filter {
+  display: flex;
+  padding: 2px;
+  border: 1px solid var(--bs-border-color);
+  border-radius: var(--bs-border-radius);
+}
+
+.type-filter button {
+  flex: 1 1 auto;
+  padding: 0.125rem 0.75rem;
+  border: 0;
+  border-radius: var(--bs-border-radius-sm);
+  background: transparent;
+  color: var(--bs-secondary-color);
+  font-size: 0.875rem;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.type-filter button:hover {
+  color: var(--bs-body-color);
+}
+
+.type-filter button.active {
+  background: var(--bs-primary);
+  color: var(--bs-white);
+}
+
+.type-filter button:focus-visible {
+  outline: 2px solid var(--bs-primary);
+  outline-offset: 2px;
+}

@@ -7,6 +7,12 @@ import { apiErrorMessage } from '../../models/api-error.model';
 import { Category } from '../../models/category.model';
 import { DAYS_OF_WEEK, MONTHS_OF_YEAR } from '../../models/frequency.model';
 import { categoryColorSlots, expensesByCategory } from '../../models/expense-categories';
+import {
+  PLANNED_SORT_OPTIONS,
+  PlannedSort,
+  PlannedSortKey,
+  sortPlanned,
+} from '../../models/planned-sort';
 import { summarizePlanned } from '../../models/planned-summary';
 import { EventType, PlannedTransaction } from '../../models/planned-transaction.model';
 import { AccountService } from '../../services/account.service';
@@ -16,6 +22,13 @@ import { ExpenseCategoryChartComponent } from '../expense-category-chart/expense
 import { MoneyPipe } from '../../shared/money.pipe';
 
 type TypeFilter = 'ALL' | EventType;
+
+const TYPE_FILTERS: { value: TypeFilter; label: string }[] = [
+  { value: 'ALL', label: 'All' },
+  { value: 'INCOME', label: 'Income' },
+  { value: 'EXPENSE', label: 'Expenses' },
+  { value: 'TRANSFER', label: 'Transfers' },
+];
 
 const DAY_LABELS = new Map(DAYS_OF_WEEK.map((d) => [d.value, d.label]));
 const MONTH_LABELS = new Map(MONTHS_OF_YEAR.map((m) => [m.value, m.label]));
@@ -51,12 +64,16 @@ export class PlannedTransactionListComponent implements OnInit {
   private readonly accountService = inject(AccountService);
 
   readonly describeSchedule = describeSchedule;
+  readonly typeFilters = TYPE_FILTERS;
+  readonly sortOptions = PLANNED_SORT_OPTIONS;
   readonly transactions = signal<PlannedTransaction[]>([]);
   readonly accounts = signal<Account[]>([]);
   readonly loading = signal(false);
   readonly error = signal<string | null>(null);
   readonly pendingDelete = signal<PlannedTransaction | null>(null);
 
+  readonly search = signal('');
+  readonly sort = signal<PlannedSort>({ key: 'NAME', direction: 'asc' });
   readonly typeFilter = signal<TypeFilter>('ALL');
   readonly accountFilter = signal<number | null>(null);
   readonly categoryFilter = signal<ReadonlySet<number>>(new Set());
@@ -77,16 +94,21 @@ export class PlannedTransactionListComponent implements OnInit {
     return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name));
   });
 
+  private readonly searchTerm = computed(() => this.search().trim().toLowerCase());
+
   readonly filtered = computed(() => {
     const type = this.typeFilter();
     const account = this.accountFilter();
     const cats = this.categoryFilter();
+    const term = this.searchTerm();
     return this.transactions()
       .filter((t) => type === 'ALL' || t.type === type)
       .filter((t) => account === null || t.accountId === account || t.targetAccountId === account)
       .filter((t) => cats.size === 0 || (t.category !== null && cats.has(t.category.id)))
-      .sort((a, b) => a.name.localeCompare(b.name));
+      .filter((t) => !term || this.searchText(t).includes(term));
   });
+
+  readonly sorted = computed(() => sortPlanned(this.filtered(), this.sort(), todayIso()));
 
   /** Follows the filters, so picking a category or account shows what it costs per month. */
   readonly summary = computed(() =>
@@ -104,6 +126,7 @@ export class PlannedTransactionListComponent implements OnInit {
 
   readonly hasActiveFilters = computed(
     () =>
+      this.searchTerm() !== '' ||
       this.typeFilter() !== 'ALL' ||
       this.accountFilter() !== null ||
       this.categoryFilter().size > 0,
@@ -144,6 +167,30 @@ export class PlannedTransactionListComponent implements OnInit {
     return !!account && hasRole(account.myRole, 'EDITOR');
   }
 
+  /** What the search box looks in: the name, the category and the accounts shown on the card. */
+  private searchText(t: PlannedTransaction): string {
+    const accounts = this.accountsById();
+    return [
+      t.name,
+      t.category?.name,
+      accounts.get(t.accountId)?.name,
+      t.targetAccountId === null ? undefined : accounts.get(t.targetAccountId)?.name,
+    ]
+      .filter((text) => text !== undefined)
+      .join('\n')
+      .toLowerCase();
+  }
+
+  /** Starts each order in its natural direction; the arrow button flips it. */
+  setSortKey(key: PlannedSortKey): void {
+    const option = PLANNED_SORT_OPTIONS.find((o) => o.key === key)!;
+    this.sort.set({ key, direction: option.direction });
+  }
+
+  toggleSortDirection(): void {
+    this.sort.update((s) => ({ ...s, direction: s.direction === 'asc' ? 'desc' : 'asc' }));
+  }
+
   setAccountFilter(value: string): void {
     this.accountFilter.set(value ? Number(value) : null);
   }
@@ -159,6 +206,7 @@ export class PlannedTransactionListComponent implements OnInit {
   }
 
   clearFilters(): void {
+    this.search.set('');
     this.typeFilter.set('ALL');
     this.accountFilter.set(null);
     this.categoryFilter.set(new Set());

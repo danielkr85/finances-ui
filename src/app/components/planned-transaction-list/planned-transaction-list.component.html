@@ -13,64 +13,82 @@
 @if (transactions().length > 0) {
   <div class="card shadow-sm mb-4">
     <div class="card-body py-3">
-      <div class="d-flex flex-wrap gap-2 align-items-center">
-        <div class="btn-group btn-group-sm" role="group" aria-label="Filter by type">
-          <button
-            type="button"
-            class="btn"
-            [class]="typeFilter() === 'ALL' ? 'btn-primary' : 'btn-outline-secondary'"
-            (click)="typeFilter.set('ALL')"
-          >
-            All
-          </button>
-          <button
-            type="button"
-            class="btn"
-            [class]="typeFilter() === 'INCOME' ? 'btn-success' : 'btn-outline-success'"
-            (click)="typeFilter.set('INCOME')"
-          >
-            Income
-          </button>
-          <button
-            type="button"
-            class="btn"
-            [class]="typeFilter() === 'EXPENSE' ? 'btn-danger' : 'btn-outline-danger'"
-            (click)="typeFilter.set('EXPENSE')"
-          >
-            Expenses
-          </button>
-          <button
-            type="button"
-            class="btn"
-            [class]="typeFilter() === 'TRANSFER' ? 'btn-primary' : 'btn-outline-primary'"
-            (click)="typeFilter.set('TRANSFER')"
-          >
-            Transfers
-          </button>
+      <div class="d-flex flex-wrap gap-2">
+        <div class="input-group input-group-sm search-box">
+          <label class="input-group-text" for="plannedSearch">
+            <i class="bi bi-search" aria-hidden="true"></i>
+            <span class="visually-hidden">Search planned transactions</span>
+          </label>
+          <input
+            #searchInput
+            id="plannedSearch"
+            type="search"
+            class="form-control"
+            placeholder="Search name, category or account"
+            autocomplete="off"
+            [value]="search()"
+            (input)="search.set(searchInput.value)"
+          />
         </div>
 
-        <select
-          class="form-select form-select-sm w-auto"
-          aria-label="Filter by account"
-          (change)="setAccountFilter($any($event.target).value)"
-        >
-          <option value="" [selected]="accountFilter() === null">All accounts</option>
-          @for (account of accounts(); track account.id) {
-            <option [value]="account.id" [selected]="account.id === accountFilter()">
-              {{ account.name }}
-            </option>
+        <div class="type-filter col-12 col-sm-auto" role="group" aria-label="Filter by type">
+          @for (option of typeFilters; track option.value) {
+            <button
+              type="button"
+              [class.active]="typeFilter() === option.value"
+              [attr.aria-pressed]="typeFilter() === option.value"
+              (click)="typeFilter.set(option.value)"
+            >
+              {{ option.label }}
+            </button>
           }
-        </select>
+        </div>
 
-        @if (hasActiveFilters()) {
-          <button
-            type="button"
-            class="btn btn-sm btn-link text-decoration-none ms-auto"
-            (click)="clearFilters()"
+        <div class="col-12 col-sm-auto">
+          <label class="visually-hidden" for="plannedAccountFilter">Filter by account</label>
+          <select
+            #accountSelect
+            id="plannedAccountFilter"
+            class="form-select form-select-sm"
+            (change)="setAccountFilter(accountSelect.value)"
           >
-            Clear filters
-          </button>
-        }
+            <option value="" [selected]="accountFilter() === null">All accounts</option>
+            @for (account of accounts(); track account.id) {
+              <option [value]="account.id" [selected]="account.id === accountFilter()">
+                {{ account.name }}
+              </option>
+            }
+          </select>
+        </div>
+
+        <div class="col-12 col-sm-auto">
+          <div class="input-group input-group-sm">
+            <label class="input-group-text" for="plannedSort">Sort by</label>
+            <select
+              id="plannedSort"
+              class="form-select"
+              (change)="setSortKey($any($event.target).value)"
+            >
+              @for (option of sortOptions; track option.key) {
+                <option [value]="option.key" [selected]="option.key === sort().key">
+                  {{ option.label }}
+                </option>
+              }
+            </select>
+            @let ascending = sort().direction === 'asc';
+            <button
+              type="button"
+              class="btn btn-outline-secondary"
+              [attr.aria-label]="
+                ascending ? 'Ascending, switch to descending' : 'Descending, switch to ascending'
+              "
+              [title]="ascending ? 'Ascending' : 'Descending'"
+              (click)="toggleSortDirection()"
+            >
+              <i class="bi" [class]="ascending ? 'bi-sort-up' : 'bi-sort-down'"></i>
+            </button>
+          </div>
+        </div>
       </div>
 
       @if (categories().length > 0) {
@@ -92,8 +110,15 @@
       }
 
       @if (hasActiveFilters()) {
-        <div class="mt-2 small text-muted">
+        <div class="d-flex align-items-center gap-2 mt-2 small text-muted">
           Showing {{ filtered().length }} of {{ transactions().length }}
+          <button
+            type="button"
+            class="btn btn-sm btn-link text-decoration-none p-0"
+            (click)="clearFilters()"
+          >
+            Clear filters
+          </button>
         </div>
       }
     </div>
@@ -222,7 +247,7 @@
 
 @if (!loading() && filtered().length > 0) {
   <div class="row g-4">
-    @for (t of filtered(); track t.id) {
+    @for (t of sorted(); track t.id) {
       <div class="col-12 col-md-6 col-lg-4">
         <div class="card h-100 shadow-sm">
           <div class="card-body d-flex flex-column">
