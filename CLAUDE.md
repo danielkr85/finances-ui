@@ -89,6 +89,9 @@ admin pages also need `adminGuard`.
   `categoryId`, `targetAccountId`, credit-card billing fields on non-card accounts).
 - There is no combined-forecast endpoint: the "All accounts" view fetches each account's forecast and merges them
   with `combineForecasts` (`models/combined-forecast.ts`): cash minus card debt, internal transfers dropped.
+- The forecast page always requests from today and cuts the chosen period itself (`models/adjusted-forecast.ts`), so
+  items crossed out before `from` can be taken out of the opening balance. Crossed-out items are a what-if: they live
+  in memory in `ForecastStrikesService` and are never sent to the server.
 - A transfer has two forecast events, one per account. Show only the event whose `accountId` matches the account
   being viewed. A credit card's balance is debt: `CREDIT` raises what's owed.
 

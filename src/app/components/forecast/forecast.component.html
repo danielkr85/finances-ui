@@ -174,6 +174,27 @@
       </div>
     }
 
+    <!-- Always one line here, so crossing out the first item doesn't move the table under the pointer. -->
+    @if (f.projections.length > 0 || struckKeys().length > 0) {
+      <div class="small text-muted mb-2" role="status">
+        @if (struckKeys().length > 0) {
+          {{ struckKeys().length }} {{ struckKeys().length === 1 ? 'item' : 'items' }} crossed out
+          @if (struckOutOfView() > 0) {
+            ({{ struckOutOfView() }} not shown below)
+          }
+          <button
+            type="button"
+            class="btn btn-link btn-sm border-0 p-0 ms-1 align-baseline text-decoration-none"
+            (click)="restoreAll()"
+          >
+            Restore all
+          </button>
+        } @else {
+          Cross out an item to see the forecast without it. Your plans don't change.
+        }
+      </div>
+    }
+
     @if (f.projections.length === 0) {
       <div class="alert alert-light border">
         Nothing planned for {{ combined() ? 'these accounts' : 'this account' }} in this period.
@@ -204,32 +225,59 @@
                 </td>
                 <td>
                   @for (event of row.events; track $index) {
-                    <div class="d-flex flex-wrap align-items-baseline column-gap-2">
-                      <span>
-                        {{ event.description }}
-                        <!-- Shown on phones too: it explains why the amount isn't the planned one. -->
-                        @if (amountBasisLabel(event); as basis) {
+                    @let struck = isStruck(row.date, event);
+                    <div class="d-flex align-items-start gap-1">
+                      <button
+                        type="button"
+                        class="btn btn-sm strike-button"
+                        [attr.aria-label]="
+                          (struck ? 'Put back ' : 'Cross out ') +
+                          event.description +
+                          ', ' +
+                          (row.date | date: 'mediumDate')
+                        "
+                        [title]="struck ? 'Put back' : 'Cross out of this forecast'"
+                        (click)="toggleStruck(row.date, event)"
+                      >
+                        <i
+                          class="bi"
+                          [class]="struck ? 'bi-arrow-counterclockwise' : 'bi-x-circle'"
+                          aria-hidden="true"
+                        ></i>
+                      </button>
+                      <div class="d-flex flex-wrap align-items-baseline column-gap-2">
+                        <span>
+                          <span [class.struck]="struck">{{ event.description }}</span
+                          >&ngsp;
+                          <!-- Shown on phones too: it explains why the amount isn't the planned one. -->
+                          @if (amountBasisLabel(event); as basis) {
+                            <span
+                              class="text-muted small ms-1"
+                              title="Amount taken from the card's statement, not the planned amount"
+                              ><i class="bi bi-receipt me-1" aria-hidden="true"></i
+                              >{{ basis }}</span
+                            >
+                          }
+                          @if (sourceAccountName(event); as source) {
+                            <span class="text-muted small ms-1 d-none d-sm-inline">{{
+                              source
+                            }}</span>
+                          }
+                          @if (event.category) {
+                            <span
+                              class="badge bg-body-tertiary text-body border ms-1 d-none d-sm-inline-block"
+                              >{{ event.category.name }}</span
+                            >
+                          }
+                        </span>
+                        @if (row.events.length > 1 || struck) {
                           <span
-                            class="text-muted small ms-1"
-                            title="Amount taken from the card's statement, not the planned amount"
-                            ><i class="bi bi-receipt me-1" aria-hidden="true"></i>{{ basis }}</span
+                            class="money text-muted small d-none d-sm-inline"
+                            [class.struck]="struck"
+                            >{{ signedAmount(event) | money: true }}</span
                           >
                         }
-                        @if (sourceAccountName(event); as source) {
-                          <span class="text-muted small ms-1 d-none d-sm-inline">{{ source }}</span>
-                        }
-                        @if (event.category) {
-                          <span
-                            class="badge bg-body-tertiary text-body border ms-1 d-none d-sm-inline-block"
-                            >{{ event.category.name }}</span
-                          >
-                        }
-                      </span>
-                      @if (row.events.length > 1) {
-                        <span class="money text-muted small d-none d-sm-inline">{{
-                          signedAmount(event) | money: true
-                        }}</span>
-                      }
+                      </div>
                     </div>
                   }
                 </td>

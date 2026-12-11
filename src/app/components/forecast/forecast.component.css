@@ -5,3 +5,23 @@
 .budget-card {
   max-width: 480px;
 }
+
+.struck {
+  color: var(--bs-secondary-color);
+  text-decoration: line-through;
+}
+
+/* Quiet until pointed at, and one text line tall so rows keep their height. */
+.strike-button {
+  flex-shrink: 0;
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  border: 0;
+  line-height: 1.5rem;
+  color: var(--bs-secondary-color);
+}
+
+.strike-button:hover {
+  color: var(--bs-emphasis-color);
+}

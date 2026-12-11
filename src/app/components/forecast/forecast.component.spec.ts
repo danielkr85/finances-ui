@@ -137,6 +137,73 @@ describe('ForecastComponent', () => {
     expect(c.error()).toContain('from today');
   });
 
+  describe('crossing out items', () => {
+    const d1 = addDaysIso(today, 3);
+    const d2 = addDaysIso(today, 10);
+    const projections = () => [
+      {
+        date: d1,
+        amountChange: -1545,
+        resultingBalance: -545,
+        events: [
+          { ...event(1, 'Rent', 1500, 'DEBIT', 'EXPENSE'), plannedTransactionId: 1 },
+          { ...event(1, 'Gym', 45, 'DEBIT', 'EXPENSE'), plannedTransactionId: 2 },
+        ],
+      },
+      {
+        date: d2,
+        amountChange: -45,
+        resultingBalance: -590,
+        events: [{ ...event(1, 'Gym', 45, 'DEBIT', 'EXPENSE'), plannedTransactionId: 2 }],
+      },
+    ];
+    const flush = () =>
+      http.expectOne((r) => r.url === `${API}/forecasts`).flush(forecast(1, projections()));
+
+    it('updates the figures for one of several items on a day, and can restore it', async () => {
+      const { c, fixture } = setup();
+      flush();
+      await fixture.whenStable();
+      const page: HTMLElement = fixture.nativeElement;
+      page.querySelector<HTMLButtonElement>('[aria-label^="Cross out Rent"]')!.click();
+      await fixture.whenStable();
+
+      expect(c.rows().map((r) => [r.amountChange, r.resultingBalance])).toEqual([
+        [-45, 955],
+        [-45, 910],
+      ]);
+      expect(c.rows()[0].events.map((e) => e.description)).toEqual(['Rent', 'Gym']);
+      expect(c.forecast()!.projections[0].events.map((e) => e.description)).toEqual(['Gym']);
+      expect(c.forecast()!.finalBalance).toBe(910);
+      expect(c.extreme()).toEqual({ balance: 910, date: d2 });
+      expect([...page.querySelectorAll('span.struck')].map((e) => e.textContent?.trim())).toEqual([
+        'Rent',
+        '-$1,500',
+      ]);
+
+      page.querySelector<HTMLButtonElement>('[aria-label^="Put back Rent"]')!.click();
+      expect(c.forecast()!.finalBalance).toBe(-590);
+    });
+
+    it('keeps an item crossed out when the period starts after it', () => {
+      const { c } = setup();
+      flush();
+      c.toggleStruck(d1, c.rows()[0].events[0]);
+
+      c.setFrom(addDaysIso(today, 5));
+      const request = http.expectOne((r) => r.url === `${API}/forecasts`);
+      expect(request.request.params.get('from')).toBe(today);
+      request.flush(forecast(1, projections()));
+
+      expect(c.forecast()).toMatchObject({ openingBalance: 955, finalBalance: 910 });
+      expect(c.rows().map((r) => r.date)).toEqual([d2]);
+      expect(c.struckOutOfView()).toBe(1);
+
+      c.restoreAll();
+      expect(c.forecast()).toMatchObject({ openingBalance: -545, finalBalance: -590 });
+    });
+  });
+
   describe('combined view', () => {
     const to = addDaysIso(today, 90);
     const url = (id: number) => `${API}/forecasts?accountId=${id}&from=${today}&to=${to}`;

@@ -3,6 +3,7 @@ import { DatePipe } from '@angular/common';
 import { forkJoin, map } from 'rxjs';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Account, hasCycleBudget } from '../../models/account.model';
+import { adjustForecast, occurrenceKey, struckEvents } from '../../models/adjusted-forecast';
 import { apiErrorMessage } from '../../models/api-error.model';
 import { combineForecasts, isCombinedEvent } from '../../models/combined-forecast';
 import {
@@ -13,6 +14,7 @@ import {
   signedAmount,
 } from '../../models/forecast.model';
 import { AccountService } from '../../services/account.service';
+import { ForecastStrikesService } from '../../services/forecast-strikes.service';
 import { ForecastService } from '../../services/forecast.service';
 import { addDaysIso, isIsoDate, todayIso } from '../../shared/dates';
 import { MoneyPipe } from '../../shared/money.pipe';
@@ -45,6 +47,7 @@ const EMBEDDED_ROWS = 8;
 export class ForecastComponent implements OnInit {
   private readonly accountService = inject(AccountService);
   private readonly forecastService = inject(ForecastService);
+  private readonly strikes = inject(ForecastStrikesService);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
 
@@ -65,7 +68,13 @@ export class ForecastComponent implements OnInit {
   readonly excludedIds = signal<ReadonlySet<number>>(new Set());
   readonly from = signal(this.today);
   readonly to = signal(addDaysIso(this.today, DEFAULT_DAYS));
-  readonly forecast = signal<Forecast | null>(null);
+  /** As loaded: always from today, whatever `from` was chosen (see `load`). */
+  private readonly loaded = signal<{ full: Forecast; from: string } | null>(null);
+  /** The chosen period without the crossed-out items; the cards, chart and table all show this. */
+  readonly forecast = computed(() => {
+    const l = this.loaded();
+    return l ? adjustForecast(l.full, l.from, this.strikes.struck()) : null;
+  });
   readonly loading = signal(false);
   readonly error = signal<string | null>(null);
   private requestSeq = 0;
@@ -85,21 +94,45 @@ export class ForecastComponent implements OnInit {
   /** For "See full forecast" and the URL. */
   readonly selectionParam = computed(() => (this.combined() ? ALL_ACCOUNTS : this.accountId()));
 
-  /** Each date with only this account's events (a transfer also lists the other account's side). */
+  /**
+   * Each date with only this account's events (a transfer also lists the other account's side). Crossed-out events
+   * are still listed, but the amounts leave them out.
+   */
   readonly rows = computed(() => {
     const f = this.forecast();
-    if (!f) {
+    const full = this.loaded()?.full;
+    if (!f || !full) {
       return [];
     }
+    const allEvents = new Map(full.projections.map((p) => [p.date, p.events]));
     const rows = f.projections.map((p) => ({
       ...p,
-      events: p.events.filter((e) => e.accountId === f.accountId),
+      events: allEvents.get(p.date)!.filter((e) => e.accountId === f.accountId),
     }));
     return this.embedded() ? rows.slice(0, EMBEDDED_ROWS) : rows;
   });
   readonly hiddenRows = computed(
     () => (this.forecast()?.projections.length ?? 0) - this.rows().length,
   );
+
+  /** Keys of everything crossed out that affects this forecast, including before `from`. */
+  readonly struckKeys = computed(() => {
+    const full = this.loaded()?.full;
+    const struck = this.strikes.struck();
+    return full
+      ? full.projections.flatMap((p) =>
+          struckEvents(full, p, struck).map((e) => occurrenceKey(p.date, e)),
+        )
+      : [];
+  });
+  /** Crossed-out items with no row to see them in: before `from`, or past the dashboard's last row. */
+  readonly struckOutOfView = computed(() => {
+    const visible = this.rows().reduce(
+      (count, row) => count + row.events.filter((e) => this.isStruck(row.date, e)).length,
+      0,
+    );
+    return this.struckKeys().length - visible;
+  });
 
   /** The low point for a bank account, or the peak of what's owed on a card. */
   readonly extreme = computed(() => {
@@ -158,6 +191,18 @@ export class ForecastComponent implements OnInit {
     this.load();
   }
 
+  isStruck(date: string, event: FinancialEvent): boolean {
+    return this.strikes.struck().has(occurrenceKey(date, event));
+  }
+
+  toggleStruck(date: string, event: FinancialEvent): void {
+    this.strikes.toggle(occurrenceKey(date, event));
+  }
+
+  restoreAll(): void {
+    this.strikes.restore(this.struckKeys());
+  }
+
   /** The account a combined-view event happens on. */
   sourceAccountName(event: FinancialEvent): string | null {
     if (!isCombinedEvent(event)) {
@@ -208,32 +253,34 @@ export class ForecastComponent implements OnInit {
     const request = ++this.requestSeq;
     this.error.set(null);
     if (this.combined() && this.includedAccounts().length === 0) {
-      this.forecast.set(null);
+      this.loaded.set(null);
       this.loading.set(false);
       return;
     }
     this.loading.set(true);
+    // Always ask from today: the server folds earlier events into the opening balance, where a crossed-out one
+    // couldn't be taken out again. Amounts don't depend on the period, so cutting it here gives the same figures.
     // No combined endpoint exists: fetch each included account's forecast and add them up.
     const forecast$ = this.combined()
       ? forkJoin(
           this.includedAccounts().map((account) =>
             this.forecastService
-              .getForecast(account.id, from, to)
+              .getForecast(account.id, this.today, to)
               .pipe(map((forecast) => ({ account, forecast }))),
           ),
         ).pipe(map(combineForecasts))
-      : this.forecastService.getForecast(accountId, from, to);
+      : this.forecastService.getForecast(accountId, this.today, to);
     forecast$.subscribe({
-      next: (forecast) => {
+      next: (full) => {
         if (request === this.requestSeq) {
           // ignore responses for a selection that has since changed
-          this.forecast.set(forecast);
+          this.loaded.set({ full, from });
           this.loading.set(false);
         }
       },
       error: (err) => {
         if (request === this.requestSeq) {
-          this.forecast.set(null);
+          this.loaded.set(null);
           this.error.set(apiErrorMessage(err, 'Failed to load the forecast.'));
           this.loading.set(false);
         }
